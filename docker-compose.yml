@@ -1,0 +1,136 @@
+# ============================================================================
+# DOCKER-COMPOSE.YML - Full Local Platform Stack
+# ============================================================================
+#
+# WHAT IS THIS?
+# - Top-level local orchestration for the Stellari platform.
+# - Runs the API, web app, PostgreSQL, and pgAdmin together from one repo.
+# - Uses sibling repo paths so developers can work across services at once.
+#
+# HOW IS IT USED?
+# - Primary entrypoint for local full-stack development from stellari-infra.
+# - Started by ./scripts/dev-up.sh and stopped by ./scripts/dev-down.sh.
+# - Reads values from .env so ports and repo paths can be overridden locally.
+#
+# WHY DOES THIS LIVE IN THE INFRA REPO?
+# - The api and web repos each own service-specific Docker setup.
+# - This file owns the composition layer that wires those services together.
+# - That keeps cross-repo orchestration in one place instead of duplicating it.
+#
+# DEVELOPMENT MODEL:
+# - postgres: real local PostgreSQL for integration-style development.
+# - api: runs the backend Dockerfile.dev with source mounted for live editing.
+# - web: runs the frontend Dockerfile.dev with source mounted for live editing.
+# - pgadmin: optional database GUI for inspection and debugging.
+#
+# IMPORTANT LIMITATION:
+# - This file is for local development only.
+# - Production deployment should be described with AWS CDK in this repo, not by
+#   reusing this compose file directly.
+#
+# ============================================================================
+
+version: '3.8'
+
+services:
+  # PostgreSQL is the shared local database for the API container.
+  # We keep it here so the full stack can be booted without requiring any host
+  # database installation.
+  postgres:
+    image: postgres:15-alpine
+    container_name: stellari-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-stellari_app}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - stellari-network
+
+  # API service runs the development container from the sibling stellari-api
+  # repo. Source is mounted into /app so code changes in the api repo are
+  # reflected immediately inside the container.
+  api:
+    build:
+      context: ${API_REPO_PATH:-../stellari-api}
+      dockerfile: Dockerfile.dev
+    container_name: stellari-api
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: ${POSTGRES_DB:-stellari_app}
+      NODE_ENV: development
+      PORT: 3000
+    ports:
+      - '${API_PORT:-3000}:3000'
+    volumes:
+      - ${API_REPO_PATH:-../stellari-api}:/app
+      - /app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: npm run dev
+    networks:
+      - stellari-network
+
+  # Web service runs the development container from the sibling stellari-web
+  # repo. It points its browser-facing API base URL at the host port used by
+  # the api service so frontend code can call the backend during local work.
+  web:
+    build:
+      context: ${WEB_REPO_PATH:-../stellari-web}
+      dockerfile: Dockerfile.dev
+    container_name: stellari-web
+    restart: unless-stopped
+    environment:
+      VITE_API_BASE_URL: http://localhost:${API_PORT:-3000}
+    ports:
+      - '${WEB_PORT:-5173}:5173'
+    volumes:
+      - ${WEB_REPO_PATH:-../stellari-web}:/app
+      - /app/node_modules
+    depends_on:
+      - api
+    command: npm run dev -- --host 0.0.0.0 --port 5173
+    networks:
+      - stellari-network
+
+  # pgAdmin is included for convenience so developers can inspect tables,
+  # queries, and data without installing local database tooling.
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: stellari-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - '${PGADMIN_PORT:-5050}:80'
+    depends_on:
+      - postgres
+    networks:
+      - stellari-network
+
+# Shared network allows all services to discover one another by service name.
+networks:
+  stellari-network:
+    driver: bridge
+
+# Database state is stored in a Docker volume so local data survives container
+# restarts unless the developer explicitly removes volumes.
+volumes:
+  postgres_data:
+    driver: local

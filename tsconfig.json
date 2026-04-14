@@ -1,0 +1,57 @@
+{
+  // ==========================================================================
+  // TSCONFIG.JSON - TypeScript Compiler Settings For CDK
+  // ==========================================================================
+  //
+  // WHAT IS THIS?
+  // - Compiler configuration for the CDK TypeScript application in this repo.
+  // - Controls how files in bin/ and lib/ are type-checked and emitted.
+  //
+  // HOW IS IT USED?
+  // - Invoked by `npm run build`.
+  // - Used indirectly by ts-node when CDK executes the app entrypoint.
+  //
+  // WHY DOES THIS MATTER?
+  // - CDK code is infrastructure code, so type safety is valuable here too.
+  // - A strict config reduces mistakes before they become cloud changes.
+  //
+  // NOTE:
+  // - tsconfig supports comments, so this file can carry inline documentation.
+  // - package.json and cdk.json do not safely support comments in the same way,
+  //   so their explanations are documented in README.md.
+  //
+  // ==========================================================================
+  "compilerOptions": {
+    // Modern JS target keeps output aligned with current Node runtimes.
+    "target": "ES2022",
+
+    // Use the modern Node module system setting so TypeScript follows current
+    // Node resolution rules without relying on deprecated behavior.
+    "module": "Node16",
+
+    // CDK code only needs server-side JavaScript APIs, not DOM types.
+    "lib": ["ES2022"],
+
+    // Match the Node16 module setting above so local imports resolve using the
+    // same algorithm the runtime and tooling expect.
+    "moduleResolution": "node16",
+
+    // Include Node globals like process without needing per-file workarounds.
+    "types": ["node"],
+
+    // Emit declaration files for any future shared constructs if needed.
+    "declaration": true,
+
+    // Keep infra code strict to catch mistakes early.
+    "strict": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+
+    // Compiled output lands in dist/ when npm run build is used.
+    "outDir": "dist"
+  },
+
+  // Only include CDK source folders. Application repos keep their own configs.
+  "include": ["bin/**/*.ts", "lib/**/*.ts"]
+}
